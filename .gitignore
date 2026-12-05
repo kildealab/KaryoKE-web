@@ -7,7 +7,7 @@ wheels/
 *.egg-info
 
 # RadiKaryo executable - must be built on the user's machine
-RadiKaryo/executable/radikaryo
+radikaryo
 
 # Virtual environments
 .venv
