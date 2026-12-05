@@ -36,25 +36,6 @@ data, so you can see at a glance which chromosomes are damaged or mutated.
 - **Download summary file**: a text file with, for each cell, the number of each kind of mutation (SDR)
   or damage (SDD), in total and by chromosome.
 
-### The karyogram viewer
-
-<!-- TODO: describe these in your own words, and add a screenshot -->
-
-- Switching between cells:
-
-  ![Switching cells](/images_how_to/cell_switch.png)
-- Zooming in and out:
-
-  ![Zoom](/images_how_to/zoom.png)
-- Clicking a chromosome: shows the damage or mutations on each homolog of that chromosome.
-
-  ![Chromosome labels](/images_how_to/chr_label.png)
-- Downloads: each karyogram as PNG or SVG, or all of them at once as a .zip file.
-
-  ![Downloads](/images_how_to/dwnld_image.png)
-
-<!-- TODO: legend: colours, symbols, what each kind of mutation or damage looks like -->
-
 ### Limits and privacy
 
 - Files can be up to 50 MB. For bigger files, use the RadiKaryo program on your own computer.
