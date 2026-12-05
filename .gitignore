@@ -6,8 +6,8 @@ dist/
 wheels/
 *.egg-info
 
-# KaryoKE executable - must be built on the user's machine
-karyoke
+# RadiKaryo executable - must be built on the user's machine
+RadiKaryo/executable/radikaryo
 
 # Virtual environments
 .venv

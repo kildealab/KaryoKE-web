@@ -1,13 +1,11 @@
 [project]
-name = "KaryoKE-web"
+name = "radikaryo-web"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-requires-python = ">=3.13"
+description = "RadiKaryo website: upload or paste SDD/SDR data and view the karyograms"
+requires-python = ">=3.10"
 dependencies = [
-    "gunicorn>=27.0.0",
-    "python-dotenv>=1.2.4",
-    "python-fasthtml>=0.14.16",
-    "uvicorn-worker>=0.4.0",
-    "werkzeug>=3.1.9",
+    "python-fasthtml>=0.12",
+    "python-dotenv>=1.0",
+    "gunicorn>=22.0",
+    "uvicorn-worker>=0.3",
 ]

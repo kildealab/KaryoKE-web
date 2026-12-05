@@ -1,4 +1,4 @@
-"""KaryoKE website: upload or paste SDD/SDR data, then open the karyogram viewer or download the summary file.
+"""RadiKaryo website: upload or paste SDD/SDR data, then open the karyogram viewer or download the summary file.
 
 Local testing:  python main.py                       (then open http://localhost:5001)
 On the server:  gunicorn -k uvicorn_worker.UvicornWorker main:app   (see DEPLOY.md)
@@ -15,7 +15,7 @@ from starlette.responses import FileResponse
 from app.config import (BASE_DIR, DEVELOPMENT, KEEP_MINUTES, MAX_INPUT_MB, MAX_JOBS, PORT, SECRET_KEY, SOCKET_PATH,
                         TIMEOUT_SECONDS, WORKERS)
 from app.helpers import get_html_file, get_summary, get_user_folder, prepare_temp_folder, safe_filename
-from KaryoKE.karyoke import run_karyoke
+from RadiKaryo.radikaryo import run_radikaryo
 
 MAX_INPUT_BYTES = MAX_INPUT_MB * 1024 * 1024
 
@@ -23,7 +23,7 @@ MAX_INPUT_BYTES = MAX_INPUT_MB * 1024 * 1024
 AUTHOR = "Samy Boutros"
 LAB_NAME = "Kildea Lab"
 LAB_URL = "https://kildealab.com"
-GITHUB_URL = "https://github.com/kildealab/KaryoKE"
+GITHUB_URL = "https://github.com/kildealab/RadiKaryo"
 # Funder logos in the footer: (file in static/funders/, name shown to screen readers and on hover)
 FUNDERS = [
     ("nserc.png", "Natural Sciences and Engineering Research Council of Canada (NSERC)"),
@@ -91,14 +91,13 @@ def get(session):
     # guide.md is plain Markdown: edit it like a README. The browser turns it into formatted text (MarkdownJS),
     # so no extra Python package is needed. The file is read on every visit, so an edit shows at once.
     guide_text = GUIDE_FILE.read_text(encoding="utf-8") if GUIDE_FILE.is_file() else "The guide is not written yet."
-    return Title("KaryoKE - Karyograms for Karyotype Errors"), MarkdownJS(), Main(
+    return Title("RadiKaryo - Radiation-Affected DNA Illustrated with Karyograms"), MarkdownJS(), Main(
         Header(
             Div(
-                H1("KaryoKE", Small("Karyograms for Karyotype Errors")),
+                H1("RadiKaryo", Small("Radiation-Affected DNA Illustrated with Karyograms")),
                 P(f"By {AUTHOR}, ", A(LAB_NAME, href=LAB_URL, target="_blank", rel="noopener"), Br(),
                   f"Last updated {LAST_UPDATED}", cls="byline"),
             ),
-            Img(src="/KaryoKE_logo.svg", alt="KaryoKE logo", width="500"),
             cls="site-header",
         ),
         # Collapsible: closed when the page opens, so the form stays near the top. Click the heading to open it.
@@ -159,17 +158,17 @@ def site_footer():
 
 
 # ------------------------------------------
-# Running karyoke
+# Running radikaryo
 # ------------------------------------------
 @rt('/run', methods=['POST'])
 async def run(req):
-    """Runs karyoke on the uploaded or pasted data and returns the result box shown under the form."""
+    """Runs radikaryo on the uploaded or pasted data and returns the result box shown under the form."""
     if not csrf_ok(req):
         return error_box("This page has expired. Please reload it (F5) and try again.")
 
     if int(req.headers.get("content-length", "0")) > MAX_INPUT_BYTES:
         return error_box(f"The data is larger than the {MAX_INPUT_MB} MB limit of this website. "
-                         "Use the karyoke program on your own computer for files this big.")
+                         "Use the radikaryo program on your own computer for files this big.")
 
     form = await req.form(max_part_size=MAX_INPUT_BYTES)       # The default limit for the paste box is only 1 MB
     input_file_type = form.get("input_file_type")
@@ -196,16 +195,16 @@ async def run(req):
         job_id, folder = prepare_temp_folder()
         file_path = folder / f"{name}.txt"
         file_path.write_bytes(data.replace(b"\r\n", b"\n"))       # Pasted text from Windows browsers uses CRLF
-        # karyoke runs in a separate thread, so the site keeps answering other visitors while it draws.
-        success, error = await asyncio.to_thread(run_karyoke, file_path=file_path, input_file_type=input_file_type,
+        # radikaryo runs in a separate thread, so the site keeps answering other visitors while it draws.
+        success, error = await asyncio.to_thread(run_radikaryo, file_path=file_path, input_file_type=input_file_type,
                                                  user_folder=folder, genome=genome)
 
     if not success:
-        return error_box("KaryoKE could not process this data. Its messages are below.", error)
+        return error_box("RadiKaryo could not process this data. Its messages are below.", error)
 
     found_html, html_error = get_html_file(folder)
     if not found_html:
-        return error_box(f"KaryoKE finished but the karyogram viewer is missing ({html_error}), "
+        return error_box(f"RadiKaryo finished but the karyogram viewer is missing ({html_error}), "
                          "for example because no cell has data.")
     found_summary, _ = get_summary(folder)
 
@@ -258,7 +257,7 @@ def error_box(message, details=""):
 def expired_page():
     return Titled("Results no longer available",
                   P(f"Results are kept for {KEEP_MINUTES} minutes. Please run your data again."),
-                  A("Back to KaryoKE", href="/", role="button"))
+                  A("Back to RadiKaryo", href="/", role="button"))
 
 
 # ------------------------------------------
@@ -274,9 +273,9 @@ def run_production():
         "bind": f"unix:{SOCKET_PATH}",
         "workers": WORKERS,
         "worker_class": "uvicorn_worker.UvicornWorker",
-        "timeout": TIMEOUT_SECONDS + 30,     # A bit above karyoke's own limit, so its timeout message reaches the user
+        "timeout": TIMEOUT_SECONDS + 30,     # A bit above radikaryo's own limit, so its timeout message reaches the user
         "umask": 0o007,                      # Socket readable/writable by its owner and group (www-data, so nginx)
-        "accesslog": "-",                    # Requests and errors go to the service log (journalctl -u karyoke-web)
+        "accesslog": "-",                    # Requests and errors go to the service log (journalctl -u radikaryo-web)
         "errorlog": "-",
         "control_socket_disable": True,      # gunicorn 26+ would otherwise make a control socket in the user's home
     }

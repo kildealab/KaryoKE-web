@@ -35,8 +35,8 @@ def safe_filename(name: str, default: str = "pasted"):
 
 
 def get_html_file(user_temp_folder: Path):
-    """The karyogram viewer karyoke wrote: <folder>/temp/<name>_karyograms_<human|other>.html.
-    Returns (True, path) or (False, error). karyoke writes it into the folder itself if it could not create temp/."""
+    """The karyogram viewer radikaryo wrote: <folder>/temp/<name>_karyograms_<human|other>.html.
+    Returns (True, path) or (False, error). radikaryo writes it into the folder itself if it could not create temp/."""
     for html_folder in (user_temp_folder / 'temp', user_temp_folder):
         html_files = sorted(html_folder.glob('*_karyograms_*.html'))
         if len(html_files) == 1:
@@ -47,7 +47,7 @@ def get_html_file(user_temp_folder: Path):
 
 
 def get_summary(user_temp_folder: Path):
-    """The summary karyoke writes for every run: <folder>/<name>_summary.txt. Returns (True, path) or (False, error)."""
+    """The summary radikaryo writes for every run: <folder>/<name>_summary.txt. Returns (True, path) or (False, error)."""
     txt_files = sorted(user_temp_folder.glob('*_summary.txt'))
     if len(txt_files) == 1:
         return True, txt_files[0]
