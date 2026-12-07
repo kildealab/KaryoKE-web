@@ -7,6 +7,11 @@ p.lead { color: var(--pico-muted-color); }
 #drop.over { border-color: var(--pico-primary); background: var(--pico-primary-focus); }
 #drop input[type=file] { width: auto; margin: 0; }
 
+/* Demo buttons under the file button, in the drop area */
+.demo-buttons { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem 0.75rem;
+                margin-top: 0.75rem; }
+.demo-buttons button { width: auto; margin: 0; padding: 0.35rem 0.9rem; font-size: 0.9rem; }
+
 textarea { font-family: var(--pico-font-family-monospace); font-size: 0.8rem; }
 
 /* "Drawing karyograms..." next to the button, shown by htmx while a run is going */

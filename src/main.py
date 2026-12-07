@@ -24,6 +24,10 @@ AUTHOR = "Samy Boutros"
 LAB_NAME = "Kildea Lab"
 LAB_URL = "https://kildealab.com"
 GITHUB_URL = "https://github.com/kildealab/RadiKaryo"
+# Demo data: the "Choose Demo SDD/SDR" buttons run these example files (outside static/, so only /run reads them)
+EXAMPLES_DIR = BASE_DIR / "RadiKaryo" / "executable" / "examples"
+DEMOS = {"sdd": EXAMPLES_DIR / "exampleSDD.txt", "sdr": EXAMPLES_DIR / "exampleSDR.txt"}
+
 # Funder logos in the footer: (file in static/funders/, name shown to screen readers and on hover)
 FUNDERS = [
     ("nserc.png", "Natural Sciences and Engineering Research Council of Canada (NSERC)"),
@@ -131,7 +135,12 @@ def get(session):
                 Fieldset(
                     Legend("Data"),
                     Div("Drop an SDD/SDR file here, or ",
-                        Input(type="file", name="file_data", id="file", accept=".txt,.sdd,.sdr"), id="drop"),
+                        Input(type="file", name="file_data", id="file", accept=".txt,.sdd,.sdr"),
+                        Div(Span("No file? Try an example:"),
+                            Button("Choose Demo SDD", type="submit", name="demo", value="sdd", cls="secondary outline"),
+                            Button("Choose Demo SDR", type="submit", name="demo", value="sdr", cls="secondary outline"),
+                            cls="demo-buttons"),
+                        id="drop"),
                     Textarea(name="data_text", id="text", rows=10, placeholder="...or paste the file contents here"),
                     Small("A chosen file is used instead of the text box."),
                 ),
@@ -182,7 +191,12 @@ async def run(req):
         return error_box("Please choose the file type and the genome.")
 
     upload = form.get("file_data")
-    if upload is not None and getattr(upload, "filename", ""):    # An uploaded file wins over the text box
+    demo = form.get("demo")
+    if demo in DEMOS:                                           # A demo button: run the example file of that type
+        input_file_type = demo
+        name = DEMOS[demo].stem
+        data = DEMOS[demo].read_bytes()
+    elif upload is not None and getattr(upload, "filename", ""):  # An uploaded file wins over the text box
         name = safe_filename(upload.filename, default="uploaded")
         data = await upload.read()
     else:
