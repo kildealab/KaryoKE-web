@@ -30,6 +30,9 @@ FUNDERS = [
     ("frq.png", "Fonds de recherche du Québec"),
     ("msss.png", "Ministère de la Santé et des Services sociaux du Québec"),
 ]
+# Banner at the top of the page: "RadiKaryo" as ASCII art (file in static/). It replaces the title text;
+# the alt text keeps the name readable for screen readers and search engines.
+BANNER_FILE = "ascii-art-text.png"
 GUIDE_FILE = BASE_DIR / "guide.md"                 # The "How to use" section, written in Markdown
 
 
@@ -94,7 +97,8 @@ def get(session):
     return Title("RadiKaryo - Radiation-Affected DNA Illustrated with Karyograms"), MarkdownJS(), Main(
         Header(
             Div(
-                H1("RadiKaryo", Small("Radiation-Affected DNA Illustrated with Karyograms")),
+                H1(Img(src=f"/{BANNER_FILE}", alt="RadiKaryo", cls="banner"),
+                   Small("Radiation-Affected DNA Illustrated with Karyograms")),
                 P(f"By {AUTHOR}, ", A(LAB_NAME, href=LAB_URL, target="_blank", rel="noopener"), Br(),
                   f"Last updated {LAST_UPDATED}", cls="byline"),
             ),
