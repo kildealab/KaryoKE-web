@@ -6,8 +6,10 @@ On the server:  gunicorn -k uvicorn_worker.UvicornWorker main:app   (see DEPLOY.
 
 import asyncio
 import json
+import re
 import secrets
 from datetime import date
+from pathlib import Path
 
 from fasthtml.common import *
 from starlette.responses import FileResponse
@@ -18,6 +20,8 @@ from app.helpers import get_html_file, get_summary, get_user_folder, prepare_tem
 from RadiKaryo.radikaryo import run_radikaryo
 
 MAX_INPUT_BYTES = MAX_INPUT_MB * 1024 * 1024
+MAX_ANNOTATION_MB = 5                                # User-defined cytoband/centromere file (UCSC ones are < 100 kB)
+MAX_ANNOTATION_BYTES = MAX_ANNOTATION_MB * 1024 * 1024
 
 # Shown under the title and at the bottom of the page.
 AUTHOR = "Samy Boutros"
@@ -123,17 +127,13 @@ def get(session):
               f"per cell, and download the summary file. Limit: {MAX_INPUT_MB} MB.", cls="lead"),
             Form(hx_post="/run", hx_target="#result", hx_disabled_elt="find button", hx_indicator="#busy",
                  hx_headers=json.dumps({CSRF_HEADER: csrf_token(session)}))(
-                Div(
-                    Fieldset(Legend("File type"),
-                             choice("input_file_type", "sdr", "SDR (mutations)", checked=True),
-                             choice("input_file_type", "sdd", "SDD (DNA damage)")),
-                    Fieldset(Legend("Genome"),
-                             choice("genome", "human", "Human (realistic centromere positions)", checked=True),
-                             choice("genome", "other", "Other (generic centromere positions)")),
-                    cls="grid",
-                ),
+                # 1. Data: the SDD/SDR file. No radio starts chosen: RadiKaryo never guesses the file type, and
+                # stops with "Expected an SDR file, but the file given is an SDD file" when the choice is wrong.
                 Fieldset(
-                    Legend("Data"),
+                    Legend("1. Data"),
+                    Div(choice("input_file_type", "sdd", "SDD (DNA damage)"),
+                        choice("input_file_type", "sdr", "SDR (DNA mutations)"),
+                        cls="choices"),
                     Div("Drop an SDD/SDR file here, or ",
                         Input(type="file", name="file_data", id="file", accept=".txt,.sdd,.sdr"),
                         Div(Span("No file? Try an example:"),
@@ -143,6 +143,27 @@ def get(session):
                         id="drop"),
                     Textarea(name="data_text", id="text", rows=10, placeholder="...or paste the file contents here"),
                     Small("A chosen file is used instead of the text box."),
+                ),
+                # 2. Genome: where the centromeres (and cytobands) come from. "User-defined" opens the panel below
+                # (input.js shows and hides it), for one UCSC-style cytoband or centromere file.
+                Fieldset(
+                    Legend("2. Genome"),
+                    Div(choice("genome", "human", "Human (T2T-CHM13v2.0 centromeres + cytobands)"),
+                        choice("genome", "other", "Other (centromeres at 50% chromosome length)"),
+                        choice("genome", "user", "User-defined (your own file)"),
+                        cls="choices three"),
+                    Div(
+                        Div("Your file is a:", cls="kind-title"),
+                        Div(choice("annotation_kind", "cytoband", "Cytoband file (centromeres + cytobands)"),
+                            choice("annotation_kind", "centromere", "Centromere file (centromeres only)"),
+                            cls="choices"),
+                        Div("Drop a cytoband or centromere file here (.txt, .tsv or .csv, unzipped), or ",
+                            Input(type="file", name="annotation_file", id="annotation-file", accept=".txt,.tsv,.csv"),
+                            id="annotation-drop"),
+                        Small("These files can be downloaded from the UCSC Genome Browser; see \"How to use\" "
+                              "for where and what they look like."),
+                        id="annotation", hidden=True,
+                    ),
                 ),
                 Button("Draw karyograms", type="submit"),
                 Span("Drawing karyograms...", id="busy", cls="htmx-indicator", aria_busy="true"),
@@ -186,12 +207,37 @@ async def run(req):
     form = await req.form(max_part_size=MAX_INPUT_BYTES)       # The default limit for the paste box is only 1 MB
     input_file_type = form.get("input_file_type")
     genome = form.get("genome")
+    demo = form.get("demo")
 
-    if input_file_type not in ("sdd", "sdr") or genome not in ("human", "other"):
-        return error_box("Please choose the file type and the genome.")
+    # Nothing is guessed from the data: the visitor picks the file type and the genome. A demo button picks the file
+    # type itself, and the Human genome when no genome is chosen yet (the buttons come before "2. Genome").
+    if input_file_type not in ("sdd", "sdr") and demo not in DEMOS:
+        return error_box("Please choose SDD or SDR under \"1. Data\".")
+    if demo in DEMOS and genome not in ("human", "other", "user"):
+        genome = "human"                                        # A demo with no genome chosen: draw it as human
+    if genome not in ("human", "other", "user"):
+        return error_box("Please choose a genome under \"2. Genome\".")
+
+    # User-defined genome: one cytoband or centromere file, of the kind the visitor says it is.
+    annotation_kind, annotation_name, annotation_data = None, None, b""
+    if genome == "user":
+        annotation_kind = form.get("annotation_kind")
+        if annotation_kind not in ("cytoband", "centromere"):
+            return error_box("Please choose whether your file is a cytoband file or a centromere file "
+                             "under \"2. Genome\".")
+        annotation_upload = form.get("annotation_file")
+        if annotation_upload is not None and getattr(annotation_upload, "filename", ""):
+            # Its extension is kept, so RadiKaryo's messages name the file as the visitor knows it (e.g. "cytoBand.txt").
+            suffix = re.sub(r"[^A-Za-z0-9.]", "", Path(annotation_upload.filename).suffix)[:10]
+            annotation_name = safe_filename(annotation_upload.filename, default=annotation_kind) + suffix
+            annotation_data = await annotation_upload.read()
+        if not annotation_data.strip():
+            return error_box(f"No {annotation_kind} file given. Choose one under \"2. Genome\".")
+        if len(annotation_data) > MAX_ANNOTATION_BYTES:
+            return error_box(f"The {annotation_kind} file is larger than {MAX_ANNOTATION_MB} MB. "
+                             "Cytoband and centromere files are usually well under 1 MB: check that it is the right file.")
 
     upload = form.get("file_data")
-    demo = form.get("demo")
     if demo in DEMOS:                                           # A demo button: run the example file of that type
         input_file_type = demo
         name = DEMOS[demo].stem
@@ -204,7 +250,7 @@ async def run(req):
         data = form.get("data_text", "").encode("utf-8")
 
     if not data.strip():
-        return error_box("No data given. Choose a file or paste SDD/SDR data into the box.")
+        return error_box("No data given. Choose a file or paste SDD/SDR data into the box under \"1. Data\".")
 
     if job_slots.locked():                                      # Safeguard: a few big files at once could exhaust the server
         return error_box("The server is busy drawing other karyograms. Please try again in a minute.")
@@ -213,12 +259,20 @@ async def run(req):
         job_id, folder = prepare_temp_folder()
         file_path = folder / f"{name}.txt"
         file_path.write_bytes(data.replace(b"\r\n", b"\n"))       # Pasted text from Windows browsers uses CRLF
+        annotation_path = None
+        if annotation_data:
+            # Its own subfolder, so its name can never clash with the SDD/SDR file or radikaryo's outputs.
+            # Written as given (radikaryo reads CRLF, a BOM and gzip-detection itself).
+            (folder / "genome").mkdir()
+            annotation_path = folder / "genome" / annotation_name
+            annotation_path.write_bytes(annotation_data)
         # radikaryo runs in a separate thread, so the site keeps answering other visitors while it draws.
-        success, error = await asyncio.to_thread(run_radikaryo, file_path=file_path, input_file_type=input_file_type,
-                                                 user_folder=folder, genome=genome)
+        success, messages = await asyncio.to_thread(run_radikaryo, file_path=file_path, input_file_type=input_file_type,
+                                                    user_folder=folder, genome=genome,
+                                                    annotation_kind=annotation_kind, annotation_path=annotation_path)
 
     if not success:
-        return error_box("RadiKaryo could not process this data. Its messages are below.", error)
+        return error_box("RadiKaryo could not process this data. Its messages are below.", messages)
 
     found_html, html_error = get_html_file(folder)
     if not found_html:
@@ -234,6 +288,8 @@ async def run(req):
             if found_summary else "",
             cls="actions",
         ),
+        # RadiKaryo's warnings, e.g. chromosome sizes that differ from the cytoband file's by more than 1%.
+        Div(P(Strong("Notes from RadiKaryo")), Pre(messages), cls="notes") if messages else "",
         Footer(Small(f"The viewer opens in a new tab and has its own PNG/SVG downloads. "
                      f"These results are deleted from the server after {KEEP_MINUTES} minutes.")),
     )

@@ -5,12 +5,19 @@ from pathlib import Path
 from app.config import RADIKARYO_PATH, TIMEOUT_SECONDS
 
 
-def run_radikaryo(file_path: Path, input_file_type: str, user_folder: Path, genome: str = "human"):
-    """Runs: radikaryo --sdd|--sdr <file_path> -kh|-ko <user_folder>
-    radikaryo writes the summary file and the karyogram viewer (in user_folder/temp/) there. Returns (success, error)."""
-    # Argument order is fixed by radikaryo: --sdd|--sdr <file> [-kh|-ko] [output directory last].
-    command = [str(RADIKARYO_PATH), f"--{input_file_type}", str(file_path),
-               "-kh" if genome == "human" else "-ko", str(user_folder)]
+def run_radikaryo(file_path: Path, input_file_type: str, user_folder: Path, genome: str = "human",
+                  annotation_kind: str = None, annotation_path: Path = None):
+    """Runs: radikaryo --sdd|--sdr <file_path> -kh|-ko|-ku --cytoband|--centromere <annotation_path> <user_folder>
+    genome: "human" (-kh), "other" (-ko) or "user" (-ku, with annotation_kind "cytoband" or "centromere" and its file).
+    radikaryo writes the summary file and the karyogram viewer (in user_folder/temp/) there.
+    Returns (success, messages): on failure radikaryo's error messages; on success its warnings, or None."""
+    # Argument order is fixed by radikaryo: --sdd|--sdr <file> [-kh|-ko|-ku --cytoband|--centromere <file>] [output directory last].
+    command = [str(RADIKARYO_PATH), f"--{input_file_type}", str(file_path)]
+    if genome == "user":
+        command += ["-ku", f"--{annotation_kind}", str(annotation_path)]
+    else:
+        command.append("-kh" if genome == "human" else "-ko")
+    command.append(str(user_folder))
 
     # radikaryo must never open a browser itself: the website shows the viewer. On the server there is no screen, so it
     # never does, but on a desktop it would. On WSL it opens the Windows browser with explorer.exe, which lives in the
@@ -36,11 +43,14 @@ def run_radikaryo(file_path: Path, input_file_type: str, user_folder: Path, geno
     except OSError as e:                                    # e.g. the executable is not marked executable (chmod +x)
         return False, f"RadiKaryo could not be started: {e}"
 
+    # radikaryo writes its errors and warnings to stderr (stdout has its banner and progress lines). Server folder
+    # names are taken out, e.g. "ERROR: Expected an SDR file, but the file given is an SDD file (sample.txt)."
+    messages = result.stderr.replace(f"{user_folder}/genome/", "").replace(f"{user_folder}/", "").strip()
+
     # The exit code is the reliable signal: 0 means every cell was processed. (Text on stderr alone does not mean
-    # failure, and the wording of the success line may change between radikaryo versions.)
+    # failure: warnings, e.g. chromosome sizes differing from the cytoband file's, are shown as notes.)
     if result.returncode != 0:
-        # radikaryo's own messages, e.g. "--> SDR file line 12: ...", without the server's folder names.
-        messages = (result.stdout + result.stderr).replace(f"{user_folder}/", "").strip()
         return False, messages or f"RadiKaryo stopped with exit code {result.returncode}."
 
-    return True, None
+    warnings = "\n".join(line for line in messages.splitlines() if line.startswith("WARNING"))
+    return True, warnings or None

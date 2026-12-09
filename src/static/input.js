@@ -1,28 +1,25 @@
-// Drag and drop: put the dropped file into the file input, and pick SDD/SDR from its content when it is obvious.
-const drop = document.getElementById('drop');
-const fileInput = document.getElementById('file');
-
-drop.addEventListener('dragover', (event) => { event.preventDefault(); drop.classList.add('over'); });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (event) => {
-  event.preventDefault();
-  drop.classList.remove('over');
-  if (event.dataTransfer.files.length) {
-    fileInput.files = event.dataTransfer.files;
-    guessType(event.dataTransfer.files[0]);
-  }
-});
-fileInput.addEventListener('change', () => { if (fileInput.files.length) guessType(fileInput.files[0]); });
-document.getElementById('text').addEventListener('input', (event) => guessFromText(event.target.value.slice(0, 4000)));
-
-function guessType(file) { file.slice(0, 4000).text().then(guessFromText); }
-
-// SDR files have "***subheader" cell blocks; anything else with text is assumed to be SDD. The user can still change it.
-function guessFromText(text) {
-  if (!text.trim()) return;
-  const type = /\*\*\*\s*subheader/i.test(text) ? 'sdr' : 'sdd';
-  document.querySelector(`input[name=input_file_type][value=${type}]`).checked = true;
+// Drag and drop: a file dropped on a dashed box goes into that box's file input. Nothing is guessed from the file:
+// the visitor chooses SDD/SDR and the kind of genome file, and RadiKaryo says so when a choice does not match the file.
+function dropInto(box, input) {
+  box.addEventListener('dragover', (event) => { event.preventDefault(); box.classList.add('over'); });
+  box.addEventListener('dragleave', () => box.classList.remove('over'));
+  box.addEventListener('drop', (event) => {
+    event.preventDefault();
+    box.classList.remove('over');
+    if (event.dataTransfer.files.length) input.files = event.dataTransfer.files;
+  });
 }
+dropInto(document.getElementById('drop'), document.getElementById('file'));
+dropInto(document.getElementById('annotation-drop'), document.getElementById('annotation-file'));
+
+// "User-defined" genome: show the panel for the cytoband/centromere file; hide it for the other genomes.
+// (The server ignores that file unless "User-defined" is chosen, so a hidden file is never used.)
+const annotation = document.getElementById('annotation');
+function showAnnotation() {
+  annotation.hidden = !document.querySelector('input[name=genome][value=user]').checked;
+}
+document.querySelectorAll('input[name=genome]').forEach((radio) => radio.addEventListener('change', showAnnotation));
+showAnnotation();       // Browsers keep a chosen radio when the page is reloaded
 
 // htmx ignores answers with an error status (for example 500 or 502), so without this the page would show nothing
 // at all when the server fails. Show a short message in the result box instead.

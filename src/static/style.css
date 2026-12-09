@@ -56,8 +56,6 @@ p.lead { text-align: center; max-width: 52rem; margin-left: auto; margin-right: 
 main form, #result { max-width: 52rem; margin-left: auto; margin-right: auto; }
 main form fieldset { text-align: center; }
 main form legend { width: 100%; text-align: center; font-weight: 600; }
-main form fieldset > label { display: inline-flex; align-items: center; margin: 0 0.75rem 0.5rem; }
-main form .grid fieldset > label { display: flex; justify-content: center; }
 main form small { display: block; text-align: center; }
 main form textarea { text-align: left; }
 #result article { text-align: center; }
@@ -84,3 +82,27 @@ main > section > h2 { text-align: center; font-size: 2rem; padding-bottom: 0.5re
 #how-to-use details[open] summary .hint::before { content: "Hide instructions \25B4"; }
 #how-to-use summary:hover .hint { text-decoration: underline; }
 #how-to-use .guide { padding-top: 1rem; }
+
+/* "1. Data" and "2. Genome": the choices of each section side by side, centred. The three genome choices sit in
+   equal columns (one under the other on phones). */
+main form > fieldset { margin-bottom: 1.5rem; }
+main form .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 2rem; margin-bottom: 1rem; }
+main form fieldset .choices > label { display: inline-flex; align-items: center; margin: 0; }
+main form .choices input[type=radio] { flex-shrink: 0; }
+main form .choices.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem 1.5rem; }
+main form .choices.three > label { justify-content: center; text-align: left; }
+@media (max-width: 700px) { main form .choices.three { grid-template-columns: 1fr; } }
+
+/* "User-defined" genome: framed panel with the kind of file and its own drop box, shown by input.js */
+#annotation { border: 1px solid var(--pico-muted-border-color); border-radius: var(--pico-border-radius);
+              padding: 1rem 1rem 0.75rem; }
+#annotation[hidden] { display: none; }
+#annotation .kind-title { font-weight: 600; margin-bottom: 0.5rem; }
+#annotation-drop { border: 2px dashed var(--pico-muted-border-color); border-radius: var(--pico-border-radius);
+                   padding: 1rem; text-align: center; color: var(--pico-muted-color); margin-bottom: 0.75rem; }
+#annotation-drop.over { border-color: var(--pico-primary); background: var(--pico-primary-focus); }
+#annotation-drop input[type=file] { width: auto; margin: 0; }
+
+/* RadiKaryo's warnings in the result box */
+#result .notes { margin-top: 1rem; }
+#result .notes p { margin-bottom: 0.25rem; }
