@@ -9,6 +9,9 @@ wheels/
 # RadiKaryo executable - must be built on the user's machine
 src/RadiKaryo/executable/radikaryo
 
+# Extra information on how to use the website
+src/extra_guide.md
+
 # Virtual environments
 .venv
 .env

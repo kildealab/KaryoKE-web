@@ -8,14 +8,15 @@ import asyncio
 import json
 import re
 import secrets
+import subprocess
 from datetime import date
 from pathlib import Path
 
 from fasthtml.common import *
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, PlainTextResponse
 
-from app.config import (BASE_DIR, DEVELOPMENT, KEEP_MINUTES, MAX_INPUT_MB, MAX_JOBS, PORT, SECRET_KEY, SOCKET_PATH,
-                        TIMEOUT_SECONDS, WORKERS)
+from app.config import (BASE_DIR, DEVELOPMENT, KEEP_MINUTES, MAX_INPUT_MB, MAX_JOBS, PORT, RADIKARYO_PATH, SECRET_KEY,
+                        SOCKET_PATH, TIMEOUT_SECONDS, WORKERS)
 from app.helpers import get_html_file, get_summary, get_user_folder, prepare_temp_folder, safe_filename
 from RadiKaryo.radikaryo import run_radikaryo
 
@@ -23,7 +24,7 @@ MAX_INPUT_BYTES = MAX_INPUT_MB * 1024 * 1024
 MAX_ANNOTATION_MB = 5                                # User-defined cytoband/centromere file (UCSC ones are < 100 kB)
 MAX_ANNOTATION_BYTES = MAX_ANNOTATION_MB * 1024 * 1024
 
-# Shown under the title and at the bottom of the page.
+# Shown at the bottom of the page.
 AUTHOR = "Samy Boutros"
 LAB_NAME = "Kildea Lab"
 LAB_URL = "https://kildealab.com"
@@ -54,6 +55,29 @@ def last_updated():
 
 LAST_UPDATED = last_updated()                                       # Worked out once, when the site starts
 
+
+def static_version(name):
+    """Returns the modification time of a file in static/ as a number, added to its address (style.css?v=...).
+    When the file changes, the address changes, so browsers load the new file instead of an old cached copy.
+    Changes nothing."""
+    path = BASE_DIR / "static" / name
+    return int(path.stat().st_mtime) if path.is_file() else 0
+
+
+def radikaryo_version():
+    """Asks the radikaryo executable for its version ("radikaryo -v" prints e.g. "RadiKaryo v1.7") and returns just
+    the number, e.g. "1.7", so the footer always matches the program the site runs. Returns None if the executable
+    is missing or does not answer; the page then leaves the version line out. Changes nothing."""
+    try:
+        result = subprocess.run([str(RADIKARYO_PATH), "-v"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    text = result.stdout.strip()
+    return text.split(" v", 1)[1] if result.returncode == 0 and text.startswith("RadiKaryo v") else None
+
+
+RADIKARYO_VERSION = radikaryo_version()                             # Asked once, when the site starts
+
 # static_path: only files in static/ are served (FastHTML's default would serve files from the project folder itself).
 # secret_key: signs the session cookie that holds the CSRF token (see csrf_token below). Set SECRET_KEY in .env on
 # the server, so the cookie stays valid when the site restarts; without it a random key is made at every start.
@@ -63,7 +87,7 @@ app, rt = fast_app(
     secret_key=SECRET_KEY or secrets.token_hex(32),
     sess_https_only=not DEVELOPMENT,
     same_site="strict",
-    hdrs=(Link(rel="stylesheet", href="/style.css"),),
+    hdrs=(Link(rel="stylesheet", href=f"/style.css?v={static_version('style.css')}"),),
 )
 
 job_slots = asyncio.Semaphore(MAX_JOBS)
@@ -107,8 +131,6 @@ def get(session):
             Div(
                 H1(Img(src=f"/{BANNER_FILE}", alt="RadiKaryo", cls="banner"),
                    Small("Radiation-Affected DNA Illustrated with Karyograms")),
-                P(f"By {AUTHOR}, ", A(LAB_NAME, href=LAB_URL, target="_blank", rel="noopener"), Br(),
-                  f"Last updated {LAST_UPDATED}", cls="byline"),
             ),
             cls="site-header",
         ),
@@ -127,28 +149,34 @@ def get(session):
               f"per cell, and download the summary file. Limit: {MAX_INPUT_MB} MB.", cls="lead"),
             Form(hx_post="/run", hx_target="#result", hx_disabled_elt="find button", hx_indicator="#busy",
                  hx_headers=json.dumps({CSRF_HEADER: csrf_token(session)}))(
-                # 1. Data: the SDD/SDR file. No radio starts chosen: RadiKaryo never guesses the file type, and
-                # stops with "Expected an SDR file, but the file given is an SDD file" when the choice is wrong.
+                # 1. Data: the SDD/SDR file. SDD is chosen when the page opens; RadiKaryo never guesses the file type,
+                # and stops with "Expected an SDR file, but the file given is an SDD file" when the choice is wrong.
                 Fieldset(
                     Legend("1. Data"),
-                    Div(choice("input_file_type", "sdd", "SDD (DNA damage)"),
+                    Div(choice("input_file_type", "sdd", "SDD (DNA damage)", checked=True),
                         choice("input_file_type", "sdr", "SDR (DNA mutations)"),
                         cls="choices"),
                     Div("Drop an SDD/SDR file here, or ",
                         Input(type="file", name="file_data", id="file", accept=".txt,.sdd,.sdr"),
                         Div(Span("No file? Try an example:"),
-                            Button("Choose Demo SDD", type="submit", name="demo", value="sdd", cls="secondary outline"),
-                            Button("Choose Demo SDR", type="submit", name="demo", value="sdr", cls="secondary outline"),
+                            # Plain buttons, not submit buttons: input.js only fills in the form with the example;
+                            # the visitor then clicks "Draw karyograms".
+                            Button("Choose Demo SDD", type="button", value="sdd", cls="secondary outline"),
+                            Button("Choose Demo SDR", type="button", value="sdr", cls="secondary outline"),
                             cls="demo-buttons"),
+                        # Which example is in the paste box (set by input.js, emptied when the text is edited), so
+                        # the run's files are named after it (exampleSDD...) instead of "pasted".
+                        Input(type="hidden", name="demo", id="demo", value=""),
                         id="drop"),
                     Textarea(name="data_text", id="text", rows=10, placeholder="...or paste the file contents here"),
-                    Small("A chosen file is used instead of the text box."),
+                    Small("A chosen file is shown in the text box; editing the box uses your text instead."),
                 ),
-                # 2. Genome: where the centromeres (and cytobands) come from. "User-defined" opens the panel below
-                # (input.js shows and hides it), for one UCSC-style cytoband or centromere file.
+                # 2. Genome: where the centromeres (and cytobands) come from; Human is chosen when the page opens.
+                # "User-defined" opens the panel below (input.js shows and hides it), for one UCSC-style cytoband or
+                # centromere file.
                 Fieldset(
                     Legend("2. Genome"),
-                    Div(choice("genome", "human", "Human (T2T-CHM13v2.0 centromeres + cytobands)"),
+                    Div(choice("genome", "human", "Human (T2T-CHM13v2.0 centromeres + cytobands)", checked=True),
                         choice("genome", "other", "Other (centromeres at 50% chromosome length)"),
                         choice("genome", "user", "User-defined (your own file)"),
                         cls="choices three"),
@@ -160,27 +188,41 @@ def get(session):
                         Div("Drop a cytoband or centromere file here (.txt, .tsv or .csv, unzipped), or ",
                             Input(type="file", name="annotation_file", id="annotation-file", accept=".txt,.tsv,.csv"),
                             id="annotation-drop"),
-                        Small("These files can be downloaded from the UCSC Genome Browser; see \"How to use\" "
-                              "for where and what they look like."),
+                        # Shows the chosen cytoband/centromere file (input.js), or takes its pasted contents.
+                        Textarea(name="annotation_text", id="annotation-text", rows=6,
+                                 placeholder="...or paste the cytoband or centromere file contents here"),
+                        Small("These files can be downloaded from the UCSC Genome Browser's ",
+                              A("Table Browser", href="https://genome.ucsc.edu/cgi-bin/hgTables", target="_blank",
+                                rel="noopener"), "."),
                         id="annotation", hidden=True,
                     ),
                 ),
-                Button("Draw karyograms", type="submit"),
+                # Greyed out by input.js until data, a file type and a genome (and, for User-defined, the kind and
+                # file) are given; the line under it says what is still missing. Without JavaScript it stays
+                # clickable and /run reports what is missing.
+                Button("Draw karyograms", type="submit", id="draw"),
+                P(id="draw-hint"),
                 Span("Drawing karyograms...", id="busy", cls="htmx-indicator", aria_busy="true"),
             ),
             Div(id="result"),
             id="input",
         ),
+        # RadiKaryo version, just above the footer's divider line (left out if the executable could not be asked)
+        *([P(f"RadiKaryo version {RADIKARYO_VERSION}", cls="version-line")] if RADIKARYO_VERSION else []),
         site_footer(),
-        Script(src="/input.js"),
+        Script(src=f"/input.js?v={static_version('input.js')}"),
         cls="container",
     )
 
 
 def site_footer():
-    """Links at the bottom of the page."""
+    """Builds the bottom of the page as three spaced sections: GitHub link; authors and date of the last website
+    update; funder logos. Changes nothing."""
+    credits = [f"Authors: {AUTHOR}, ", A(LAB_NAME, href=LAB_URL, target="_blank", rel="noopener"), Br(),
+               f"Last updated {LAST_UPDATED}"]
     return Footer(
         Div(A("GitHub", href=GITHUB_URL, target="_blank", rel="noopener"), cls="footer-links"),
+        P(*credits, cls="byline"),
         Div(
             Small("Funded by"),
             Div(*[Img(src=f"/funders/{file}", alt=name, title=name, height="50") for file, name in FUNDERS],
@@ -209,12 +251,9 @@ async def run(req):
     genome = form.get("genome")
     demo = form.get("demo")
 
-    # Nothing is guessed from the data: the visitor picks the file type and the genome. A demo button picks the file
-    # type itself, and the Human genome when no genome is chosen yet (the buttons come before "2. Genome").
-    if input_file_type not in ("sdd", "sdr") and demo not in DEMOS:
+    # Nothing is guessed from the data: the visitor picks the file type and the genome.
+    if input_file_type not in ("sdd", "sdr"):
         return error_box("Please choose SDD or SDR under \"1. Data\".")
-    if demo in DEMOS and genome not in ("human", "other", "user"):
-        genome = "human"                                        # A demo with no genome chosen: draw it as human
     if genome not in ("human", "other", "user"):
         return error_box("Please choose a genome under \"2. Genome\".")
 
@@ -231,22 +270,23 @@ async def run(req):
             suffix = re.sub(r"[^A-Za-z0-9.]", "", Path(annotation_upload.filename).suffix)[:10]
             annotation_name = safe_filename(annotation_upload.filename, default=annotation_kind) + suffix
             annotation_data = await annotation_upload.read()
+        else:                                                   # No file: its contents pasted into the panel's box
+            annotation_name = f"{annotation_kind}.txt"
+            annotation_data = form.get("annotation_text", "").encode("utf-8")
         if not annotation_data.strip():
-            return error_box(f"No {annotation_kind} file given. Choose one under \"2. Genome\".")
+            return error_box(f"No {annotation_kind} file given. Choose or paste one under \"2. Genome\".")
         if len(annotation_data) > MAX_ANNOTATION_BYTES:
             return error_box(f"The {annotation_kind} file is larger than {MAX_ANNOTATION_MB} MB. "
                              "Cytoband and centromere files are usually well under 1 MB: check that it is the right file.")
 
     upload = form.get("file_data")
-    if demo in DEMOS:                                           # A demo button: run the example file of that type
-        input_file_type = demo
-        name = DEMOS[demo].stem
-        data = DEMOS[demo].read_bytes()
-    elif upload is not None and getattr(upload, "filename", ""):  # An uploaded file wins over the text box
+    if upload is not None and getattr(upload, "filename", ""):  # An uploaded file wins over the text box
         name = safe_filename(upload.filename, default="uploaded")
         data = await upload.read()
     else:
-        name = "pasted"
+        # Text in the paste box: typed or pasted by the visitor, or put there by a demo button (then named after
+        # that example file, e.g. "exampleSDD").
+        name = DEMOS[demo].stem if demo in DEMOS else "pasted"
         data = form.get("data_text", "").encode("utf-8")
 
     if not data.strip():
@@ -298,6 +338,15 @@ async def run(req):
 # ------------------------------------------
 # Results of a run
 # ------------------------------------------
+@rt('/demo/{kind}', methods=['GET'])
+def demo_file(kind: str):
+    """Sends the text of the demo SDD or SDR example file, so input.js can show it in the paste box when a demo button
+    is clicked. Only the two files in DEMOS can be read this way. Changes nothing."""
+    if kind not in DEMOS or not DEMOS[kind].is_file():
+        return PlainTextResponse("Demo file not found.", status_code=404)
+    return PlainTextResponse(DEMOS[kind].read_text(encoding="utf-8", errors="replace"))
+
+
 @rt('/jobs/{job_id}/viewer', methods=['GET'])
 def viewer(job_id: str):
     folder = get_user_folder(job_id)
